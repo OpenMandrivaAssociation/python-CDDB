@@ -5,11 +5,11 @@
 Summary: Python CDDB module
 Name: python-%{oname}
 Version: 1.4
-Release: 16
+Release: 17
 Source0: %{oname}-%version.tar.bz2
 License: GPL
 Group: Development/Python
-URL: https://cddb-py.sourceforge.net
+URL: https://cddb-py.sourceforge.net/
 BuildRequires: python2-devel
 Requires: python2
 
