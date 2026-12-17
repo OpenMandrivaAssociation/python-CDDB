@@ -1,0 +1,475 @@
+diff -ruN a/CDDB.py b/CDDB.py
+--- a/CDDB.py	2003-09-01 01:18:43.000000000 +0200
++++ b/CDDB.py	2026-12-17 22:29:28.939731618 +0100
+@@ -8,23 +8,28 @@
+ # Release version 1.4
+ # CVS ID: $Id: CDDB.py,v 1.8 2003/08/31 23:18:43 che_fox Exp $
+ 
+-import urllib, string, socket, os, struct, re
++import urllib.request, urllib.parse, socket, os, re
+ 
+ name = 'CDDB.py'
+ version = 1.4
+ 
+-if os.environ.has_key('EMAIL'):
+-    (default_user, hostname) = string.split(os.environ['EMAIL'], '@')
++if 'EMAIL' in os.environ:
++    (default_user, hostname) = os.environ['EMAIL'].split('@')
+ else:
+     default_user = os.geteuid() or os.environ['USER'] or 'user'
+     hostname = socket.gethostname() or 'host'
+ 
++def _text(line):
++    if isinstance(line, bytes):
++        line = line.decode('latin-1')
++    return line.rstrip('\r\n')
++
+ # Use protocol version 5 to get DYEAR and DGENRE fields.
+ proto = 5
+ default_server = 'http://freedb.freedb.org/~cddb/cddb.cgi'
+ 
+ def query(track_info, server_url=default_server,
+-	  user=default_user, host=hostname, client_name=name,
++          user=default_user, host=hostname, client_name=name,
+           client_version=version):
+ 
+     disc_id = track_info[0]
+@@ -33,82 +38,82 @@
+     query_str = (('%08lx %d ') % (disc_id, num_tracks))
+ 
+     for i in track_info[2:]:
+-	query_str = query_str + ('%d ' % i)
+-	
+-    query_str = urllib.quote_plus(string.rstrip(query_str))
++        query_str = query_str + ('%d ' % i)
++        
++    query_str = urllib.parse.quote_plus(query_str.rstrip())
+ 
+     url = "%s?cmd=cddb+query+%s&hello=%s+%s+%s+%s&proto=%i" % \
+-	  (server_url, query_str, user, host, client_name,
++          (server_url, query_str, user, host, client_name,
+            client_version, proto)
+ 
+-    response = urllib.urlopen(url)
++    response = urllib.request.urlopen(url)
+     
+     # Four elements in header: status, category, disc-id, title
+-    header = string.split(string.rstrip(response.readline()), ' ', 3)
++    header = _text(response.readline()).split(' ', 3)
+ 
+-    header[0] = string.atoi(header[0])
++    header[0] = int(header[0])
+ 
+-    if header[0] == 200:		# OK
+-	result = { 'category': header[1], 'disc_id': header[2], 'title':
+-		   header[3] }
++    if header[0] == 200:                # OK
++        result = { 'category': header[1], 'disc_id': header[2], 'title':
++                   header[3] }
+ 
+-	return [ header[0], result ]
++        return [ header[0], result ]
+ 
+     elif header[0] == 211 or header[0] == 210: # multiple matches
+-	result = []
++        result = []
+ 
+-	for line in response.readlines():
+-	    line = string.rstrip(line)
++        for line in response.readlines():
++            line = _text(line)
+ 
+-	    if line == '.':		# end of matches
+-		break
+-					# otherwise:
+-					# split into 3 pieces, not 4
+-					# (thanks to bgp for the fix!)
+-	    match = string.split(line, ' ', 2)
++            if line == '.':             # end of matches
++                break
++                                        # otherwise:
++                                        # split into 3 pieces, not 4
++                                        # (thanks to bgp for the fix!)
++            match = line.split(' ', 2)
+ 
+-	    result.append({ 'category': match[0], 'disc_id': match[1], 'title':
+-			    match[2] })
++            result.append({ 'category': match[0], 'disc_id': match[1], 'title':
++                            match[2] })
+ 
+-	return [ header[0], result ]
++        return [ header[0], result ]
+ 
+     else:
+-	return [ header[0], None ]
++        return [ header[0], None ]
+ 
+ def read(category, disc_id, server_url=default_server, 
+-	 user=default_user, host=hostname, client_name=name,
++         user=default_user, host=hostname, client_name=name,
+          client_version=version):
+ 
+     url = "%s?cmd=cddb+read+%s+%s&hello=%s+%s+%s+%s&proto=%i" % \
+-	  (server_url, category, disc_id, user, host, client_name,
++          (server_url, category, disc_id, user, host, client_name,
+            client_version, proto)
+ 
+-    response = urllib.urlopen(url)
++    response = urllib.request.urlopen(url)
+     
+-    header = string.split(string.rstrip(response.readline()), ' ', 3)
++    header = _text(response.readline()).split(' ', 3)
+ 
+-    header[0] = string.atoi(header[0])
++    header[0] = int(header[0])
+     if header[0] == 210 or header[0] == 417: # success or access denied
+-	reply = []
++        reply = []
+ 
+-	for line in response.readlines():
+-	    line = string.rstrip(line)
++        for line in response.readlines():
++            line = _text(line)
+ 
+-	    if line == '.':
+-		break;
++            if line == '.':
++                break;
+ 
+-	    line = string.replace(line, r'\t', "\t")
+-	    line = string.replace(line, r'\n', "\n")
+-	    line = string.replace(line, r'\\', "\\")
++            line = line.replace(r'\t', "\t")
++            line = line.replace(r'\n', "\n")
++            line = line.replace(r'\\', "\\")
+ 
+-	    reply.append(line)
++            reply.append(line)
+ 
+-	if header[0] == 210:		# success, parse the reply
+-	    return [ header[0], parse_read_reply(reply) ]
+-	else:				# access denied. :(
+-	    return [ header[0], reply ]
++        if header[0] == 210:            # success, parse the reply
++            return [ header[0], parse_read_reply(reply) ]
++        else:                           # access denied. :(
++            return [ header[0], reply ]
+     else:
+-	return [ header[0], None ]
++        return [ header[0], None ]
+ 
+ def parse_read_reply(comments):
+     
+@@ -120,29 +125,29 @@
+     result = {}
+ 
+     for line in comments:
+-	keyword_match = keyword_re.match(line)
+-	if keyword_match:
+-	    (keyword, data) = keyword_match.groups()
+-
+-	    if result.has_key(keyword):
+-		result[keyword] = result[keyword] + data
+-	    else:
+-		result[keyword] = data
+-	    continue
+-
+-	len_match = len_re.match(line)
+-	if len_match:
+-	    result['disc_len'] = int(len_match.group(1))
+-	    continue
+-
+-	revis_match = revis_re.match(line)
+-	if revis_match:
+-	    result['revision'] = int(revis_match.group(1))
+-	    continue
+-
+-	submit_match = submit_re.match(line)
+-	if submit_match:
+-	    result['submitted_via'] = submit_match.group(1)
+-	    continue
++        keyword_match = keyword_re.match(line)
++        if keyword_match:
++            (keyword, data) = keyword_match.groups()
++
++            if keyword in result:
++                result[keyword] = result[keyword] + data
++            else:
++                result[keyword] = data
++            continue
++
++        len_match = len_re.match(line)
++        if len_match:
++            result['disc_len'] = int(len_match.group(1))
++            continue
++
++        revis_match = revis_re.match(line)
++        if revis_match:
++            result['revision'] = int(revis_match.group(1))
++            continue
++
++        submit_match = submit_re.match(line)
++        if submit_match:
++            result['submitted_via'] = submit_match.group(1)
++            continue
+ 
+     return result
+diff -ruN a/DiscID.py b/DiscID.py
+--- a/DiscID.py	2003-09-01 01:19:45.000000000 +0200
++++ b/DiscID.py	2026-12-17 22:29:28.939776788 +0100
+@@ -18,8 +18,8 @@
+     ret = 0
+     
+     while n > 0:
+-	ret = ret + (n % 10)
+-	n = n / 10
++        ret = ret + (n % 10)
++        n = n // 10
+ 
+     return ret
+ 
+@@ -41,18 +41,18 @@
+     checksum = 0
+     
+     for i in range(first, last + 1):
+-	(min, sec, frame) = cdrom.toc_entry(device, i)
+-	checksum = checksum + cddb_sum(min*60 + sec)
+-	track_frames.append(min*60*75 + sec*75 + frame)
++        (min, sec, frame) = cdrom.toc_entry(device, i)
++        checksum = checksum + cddb_sum(min*60 + sec)
++        track_frames.append(min*60*75 + sec*75 + frame)
+ 
+     (min, sec, frame) = cdrom.leadout(device)
+     track_frames.append(min*60*75 + sec*75 + frame)
+ 
+-    total_time = (track_frames[-1] / 75) - (track_frames[0] / 75)
+-	       
++    total_time = (track_frames[-1] // 75) - (track_frames[0] // 75)
++               
+     discid = ((checksum % 0xff) << 24 | total_time << 8 | last)
+ 
+-    return [discid, last] + track_frames[:-1] + [ track_frames[-1] / 75 ]
++    return [discid, last] + track_frames[:-1] + [ track_frames[-1] // 75 ]
+ 
+ if __name__ == '__main__':
+ 
+@@ -60,7 +60,7 @@
+     device = None
+     
+     if len(sys.argv) >= 2:
+-	dev_name = sys.argv[1]
++        dev_name = sys.argv[1]
+ 
+     if dev_name:
+         device = open(dev_name)
+@@ -69,7 +69,8 @@
+         
+     disc_info = disc_id(device)
+ 
+-    print ('%08lx' % disc_info[0]),
++    print('%08lx' % disc_info[0], end=' ')
+ 
+     for i in disc_info[1:]:
+-	print ('%d' % i),
++        print('%d' % i, end=' ')
++    print()
+diff -ruN a/setup.py b/setup.py
+--- a/setup.py	2003-09-01 01:19:11.000000000 +0200
++++ b/setup.py	2026-12-17 22:29:00.499543974 +0100
+@@ -4,7 +4,7 @@
+ 
+ __revision__ = "$Id: setup.py,v 1.5 2003/08/31 23:19:11 che_fox Exp $"
+ 
+-from distutils.core import setup, Extension
++from setuptools import setup, Extension
+ 
+ setup (# Distribution meta-data
+        name = "CDDB",
+diff -ruN a/unix/cdrommodule.c b/unix/cdrommodule.c
+--- a/unix/cdrommodule.c	2003-09-01 01:24:30.000000000 +0200
++++ b/unix/cdrommodule.c	2026-12-17 22:29:28.952743655 +0100
+@@ -23,6 +23,8 @@
+ 
+ #include "Python.h"
+ #include <fcntl.h>
++#include <stdint.h>
++#include <unistd.h>
+ #include <sys/ioctl.h>
+ 
+ #ifdef __linux__
+@@ -111,6 +113,7 @@
+ #endif /* __FreeBSD__ */
+ 
+ static PyObject *cdrom_error;
++static int cdrom_obj_fd(PyObject *obj);
+ 
+ static PyObject *cdrom_toc_header(PyObject *self, PyObject *args)
+ {
+@@ -119,13 +122,15 @@
+     dk_cd_read_disc_info_t discInfoParams;	
+ #endif
+ 	
+-    PyObject *cdrom_fileobj;
++    PyObject *cdrom_obj;
+     int cdrom_fd;
+ 
+-    if (!PyArg_ParseTuple(args, "O!", &PyFile_Type, &cdrom_fileobj))
++    if (!PyArg_ParseTuple(args, "O", &cdrom_obj))
+ 	return NULL;
+ 
+-    cdrom_fd = fileno(PyFile_AsFile(cdrom_fileobj));
++    cdrom_fd = cdrom_obj_fd(cdrom_obj);
++    if (cdrom_fd < 0)
++	return NULL;
+ 
+ #if defined(__APPLE__)
+     memset(&discInfoParams, 0, sizeof(discInfoParams));
+@@ -147,7 +152,7 @@
+ static PyObject *cdrom_toc_entry(PyObject *self, PyObject *args)
+ {
+     struct CDDB_TOC_ENTRY_STRUCT entry;
+-    PyObject *cdrom_fileobj;
++    PyObject *cdrom_obj;
+     int cdrom_fd;
+     unsigned char track;
+ 
+@@ -158,10 +163,12 @@
+     CDMSF trackMSF;
+ #endif
+ 
+-    if (!PyArg_ParseTuple(args, "O!b", &PyFile_Type, &cdrom_fileobj, &track))
++    if (!PyArg_ParseTuple(args, "Ob", &cdrom_obj, &track))
+ 	return  NULL;
+ 
+-    cdrom_fd = fileno(PyFile_AsFile(cdrom_fileobj));
++    cdrom_fd = cdrom_obj_fd(cdrom_obj);
++    if (cdrom_fd < 0)
++	return NULL;
+ 
+ #if defined(__APPLE__)
+     memset( &trackInfoParams, 0, sizeof(trackInfoParams));
+@@ -203,7 +210,7 @@
+ static PyObject *cdrom_leadout(PyObject *self, PyObject *args)
+ {
+     struct CDDB_TOC_ENTRY_STRUCT entry;
+-    PyObject *cdrom_fileobj;
++    PyObject *cdrom_obj;
+     int cdrom_fd;
+ 
+ #if defined(__OpenBSD__)
+@@ -215,10 +222,12 @@
+     CDMSF trackMSF;
+ #endif
+ 
+-    if (!PyArg_ParseTuple(args, "O!", &PyFile_Type, &cdrom_fileobj))
++    if (!PyArg_ParseTuple(args, "O", &cdrom_obj))
+ 	return  NULL;
+ 
+-    cdrom_fd = fileno(PyFile_AsFile(cdrom_fileobj));
++    cdrom_fd = cdrom_obj_fd(cdrom_obj);
++    if (cdrom_fd < 0)
++	return NULL;
+ 
+ #if defined(__APPLE__)
+     memset(&discInfoParams, 0, sizeof(discInfoParams));
+@@ -266,46 +275,51 @@
+ #endif
+ }
+ 
+-int cdrom_close(FILE *cdrom_file) 
++static const char cdrom_fd_capsule[] = "cdrom.fd";
++
++static void cdrom_fd_destroy(PyObject *capsule)
++{
++    void *p = PyCapsule_GetPointer(capsule, cdrom_fd_capsule);
++    if (p) {
++	int fd = (int)(intptr_t)p;
++	if (fd >= 0)
++	    close(fd);
++    }
++}
++
++static int cdrom_obj_fd(PyObject *obj)
+ {
+-    return fclose(cdrom_file);
++    void *p;
++    if (!PyCapsule_CheckExact(obj)) {
++	PyErr_SetString(PyExc_TypeError, "expected a cdrom device");
++	return -1;
++    }
++    p = PyCapsule_GetPointer(obj, cdrom_fd_capsule);
++    if (!p) {
++	if (!PyErr_Occurred())
++	    PyErr_SetString(cdrom_error, "invalid cdrom device");
++	return -1;
++    }
++    return (int)(intptr_t)p;
+ }
+ 
+ static PyObject* cdrom_open(PyObject *self, PyObject *args)
+ {
+     int cdrom_fd;
+-    FILE *cdrom_file;
+     char *cdrom_device = CDDB_DEFAULT_CDROM_DEVICE;
+     int cdrom_open_flags = CDDB_DEFAULT_CDROM_FLAGS;
+ 
+-    PyObject *cdrom_file_object;
+-
+     if (!PyArg_ParseTuple(args, "|si", &cdrom_device, &cdrom_open_flags))
+ 	return NULL;
+ 
+     cdrom_fd = open(cdrom_device, cdrom_open_flags);
+ 
+-    if (cdrom_fd == -1) {
++    if (cdrom_fd < 0) {
+ 	PyErr_SetFromErrno(cdrom_error);
+ 	return NULL;
+     }
+ 
+-    cdrom_file = fdopen(cdrom_fd, "r");
+-
+-    if (cdrom_file == NULL) {
+-	PyErr_SetFromErrno(cdrom_error);
+-	return NULL;
+-    }
+-
+-    cdrom_file_object = PyFile_FromFile(cdrom_file, cdrom_device, "r", cdrom_close);
+-
+-    if (cdrom_file_object == NULL) {
+-	PyErr_SetString(cdrom_error, "Internal conversion from file pointer to Python object failed");
+-	fclose(cdrom_file);
+-	return NULL;
+-    }
+-
+-    return Py_BuildValue("O", cdrom_file_object);
++    return PyCapsule_New((void *)(intptr_t)cdrom_fd, cdrom_fd_capsule, cdrom_fd_destroy);
+ }
+ 
+ static PyMethodDef cdrom_methods[] = {
+@@ -316,12 +330,24 @@
+     { NULL, NULL }
+ };
+ 
+-void initcdrom(void)
++static struct PyModuleDef cdrom_module = {
++    PyModuleDef_HEAD_INIT,
++    "cdrom",
++    NULL,
++    -1,
++    cdrom_methods
++};
++
++PyMODINIT_FUNC PyInit_cdrom(void)
+ {
+     PyObject *module, *dict;
+ 
+-    module = Py_InitModule("cdrom", cdrom_methods);
++    module = PyModule_Create(&cdrom_module);
++    if (module == NULL)
++	return NULL;
+     dict = PyModule_GetDict(module);
+     cdrom_error = PyErr_NewException("cdrom.error", NULL, NULL);
++    Py_INCREF(cdrom_error);
+     PyDict_SetItemString(dict, "error", cdrom_error);
++    return module;
+ }
